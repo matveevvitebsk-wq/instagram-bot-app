@@ -61,6 +61,7 @@ class Settings(BaseSettings):
 
     # Shared secret for MediaHave → background Instagram profile refresh jobs.
     MEDIAHAVE_PROFILE_SYNC_SECRET: str = ""
+    MEDIAHAVE_PROFILE_SYNC_URL: str = ""
 
     # Debug
     debug: bool = False

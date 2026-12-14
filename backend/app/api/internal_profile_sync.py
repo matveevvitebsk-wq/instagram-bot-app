@@ -2,12 +2,13 @@
 from __future__ import annotations
 import hmac
 import logging
+import httpx
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, status
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from pydantic import BaseModel, Field
 from app.core.config import get_settings
 from app.core.supabase import get_supabase
-from app.services.instagram_followers import FollowerCheckError, check_user_follows_account, resolve_ig_account
+from app.services.instagram_followers import FollowerCheckError, fetch_follow_profile, resolve_ig_account, select_graph_credentials
 
 router = APIRouter()
 logger = logging.getLogger(__name__)
@@ -18,21 +19,52 @@ class ProfileSyncJobRequest(BaseModel):
     target_igsids: list[str] = Field(..., min_length=1, max_length=50)
 
 async def _run_profile_sync(page_id: str, target_igsids: list[str]) -> None:
-    """Fetch user profile fields in background. MediaHave result delivery is stage 3."""
+    """Fetch an Instagram user profile and deliver it to MediaHave."""
     sb = get_supabase()
     try:
         account = resolve_ig_account(sb, instagram_account_id=page_id)
-        # This integration is IGAA-only: never fall back to a Facebook token.
-        if not str(account.get("access_token") or "").strip():
+        # IGAA-only. Never use Facebook or Unified Login credentials.
+        token = str(account.get("access_token") or "").strip()
+        if not token:
             logger.warning("Profile sync skipped: IGAA token unavailable page_id=%s", page_id)
+            return
+        host, token, token_kind = select_graph_credentials({**account, "facebook_access_token": None})
+        if token_kind != "igaa":
+            logger.warning("Profile sync skipped: non-IGAA credentials page_id=%s", page_id)
             return
     except FollowerCheckError as exc:
         logger.warning("Profile sync account unavailable code=%s page_id=%s", exc.error_code, page_id)
         return
     for igsid in target_igsids:
         try:
-            result = await check_user_follows_account(sb, target_igsid=igsid, instagram_account_id=page_id)
-            logger.info("Instagram profile refreshed page_id=%s ok=%s", page_id, bool(result.get("ok")))
+            profile = await fetch_follow_profile(host=host, token=token, target_igsid=igsid)
+            username = str(profile.get("username") or "").strip()
+            if not username:
+                logger.info("Instagram profile has no username page_id=%s", page_id)
+                continue
+            settings = get_settings()
+            callback_url = settings.MEDIAHAVE_PROFILE_SYNC_URL.strip()
+            if not callback_url:
+                logger.error("MediaHave profile callback URL is not configured")
+                return
+            async with httpx.AsyncClient(timeout=15.0) as client:
+                response = await client.post(
+                    callback_url,
+                    headers={"Authorization": f"Bearer {settings.MEDIAHAVE_PROFILE_SYNC_SECRET}"},
+                    json={
+                        "pageId": page_id,
+                        "instagramId": igsid,
+                        "username": username,
+                        "fullName": profile.get("name"),
+                        "profilePictureUrl": profile.get("profile_pic"),
+                        "isFollower": profile.get("is_user_follow_business"),
+                        "followerCount": profile.get("follower_count"),
+                    },
+                )
+            if response.status_code >= 300:
+                logger.warning("MediaHave profile callback failed status=%s page_id=%s", response.status_code, page_id)
+            else:
+                logger.info("Instagram profile delivered to MediaHave page_id=%s", page_id)
         except FollowerCheckError as exc:
             logger.info("Instagram profile unavailable page_id=%s code=%s retryable=%s", page_id, exc.error_code, exc.retryable)
         except Exception:
