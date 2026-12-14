@@ -19,7 +19,7 @@ from app.core.config import get_settings
 logger = logging.getLogger(__name__)
 
 PROFILE_FIELDS = (
-    "is_user_follow_business,is_business_follow_user,username,follower_count"
+    "name,username,profile_pic,follower_count,is_user_follow_business,is_business_follow_user"
 )
 
 # Meta Graph codes that are typically retryable (rate limits / transient).
