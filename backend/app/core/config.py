@@ -59,6 +59,9 @@ class Settings(BaseSettings):
     # Falls back to N8N_API_KEY when unset so existing Compose env still works.
     N8N_SERVICE_TOKEN: str = ""
 
+    # Shared secret for MediaHave → background Instagram profile refresh jobs.
+    MEDIAHAVE_PROFILE_SYNC_SECRET: str = ""
+
     # Debug
     debug: bool = False
     cors_origins: str = "https://almarathon.com,https://t.me"
