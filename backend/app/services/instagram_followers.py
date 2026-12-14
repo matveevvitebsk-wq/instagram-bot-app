@@ -229,6 +229,7 @@ async def fetch_follow_profile(
     token: str,
     target_igsid: str,
     client: Optional[httpx.AsyncClient] = None,
+    require_follow_status: bool = True,
 ) -> dict:
     settings = get_settings()
     url = f"{host}/{settings.META_API_VERSION}/{target_igsid}"
@@ -264,7 +265,7 @@ async def fetch_follow_profile(
             graph_status=response.status_code,
         )
 
-    if "is_user_follow_business" not in profile:
+    if require_follow_status and "is_user_follow_business" not in profile:
         raise FollowerCheckError(
             "Instagram did not return follow status for this user",
             error_code="follow_status_unavailable",

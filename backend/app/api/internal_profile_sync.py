@@ -37,7 +37,7 @@ async def _run_profile_sync(page_id: str, target_igsids: list[str]) -> None:
         return
     for igsid in target_igsids:
         try:
-            profile = await fetch_follow_profile(host=host, token=token, target_igsid=igsid)
+            profile = await fetch_follow_profile(host=host, token=token, target_igsid=igsid, require_follow_status=False)
             username = str(profile.get("username") or "").strip()
             if not username:
                 logger.info("Instagram profile has no username page_id=%s", page_id)
@@ -55,10 +55,10 @@ async def _run_profile_sync(page_id: str, target_igsids: list[str]) -> None:
                         "pageId": page_id,
                         "instagramId": igsid,
                         "username": username,
-                        "fullName": profile.get("name"),
-                        "profilePictureUrl": profile.get("profile_pic"),
-                        "isFollower": profile.get("is_user_follow_business"),
-                        "followerCount": profile.get("follower_count"),
+                        "fullName": profile.get("name") or None,
+                        "profilePictureUrl": profile.get("profile_pic") or None,
+                        "isFollower": profile.get("is_user_follow_business") if isinstance(profile.get("is_user_follow_business"), bool) else None,
+                        "followerCount": profile.get("follower_count") if isinstance(profile.get("follower_count"), int) else None,
                     },
                 )
             if response.status_code >= 300:
